@@ -4,6 +4,8 @@ controlador\AdminControlador.class
 vista\VistaAdmin.class
 modelo\AdminModelo.class
 modelo\VotoModelo.class
+vista\VistaAdmin$2.class
+vista\VistaAdmin$3.class
 com\mycompany\proyectoist17\ProyectoIst17.class
 modelo\PostulacionModelo.class
 vista\VistaPostulacion.class
@@ -14,5 +16,6 @@ modelo\ProcesoModelo.class
 vista\VistaAdmin$1.class
 controlador\BienvenidaControlador.class
 controlador\ReportePDF.class
+modelo\ValidadorCedula.class
 vista\VistaBienvenida.class
 controlador\Main.class

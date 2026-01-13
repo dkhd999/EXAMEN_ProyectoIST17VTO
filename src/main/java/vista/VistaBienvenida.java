@@ -29,6 +29,7 @@ public class VistaBienvenida extends javax.swing.JFrame {
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
 
+        jComboBox1 = new javax.swing.JComboBox<>();
         lblBienvenida = new javax.swing.JLabel();
         lblUsuario = new javax.swing.JLabel();
         TxtUsuario = new javax.swing.JTextField();
@@ -37,6 +38,8 @@ public class VistaBienvenida extends javax.swing.JFrame {
         lblIst = new javax.swing.JLabel();
         PasswordContrasenia = new javax.swing.JPasswordField();
         BtnIniciar = new javax.swing.JButton();
+
+        jComboBox1.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Item 1", "Item 2", "Item 3", "Item 4" }));
 
         setDefaultCloseOperation(javax.swing.WindowConstants.EXIT_ON_CLOSE);
 
@@ -126,6 +129,7 @@ public class VistaBienvenida extends javax.swing.JFrame {
     public javax.swing.JButton BtnIniciar;
     public javax.swing.JPasswordField PasswordContrasenia;
     public javax.swing.JTextField TxtUsuario;
+    private javax.swing.JComboBox<String> jComboBox1;
     private javax.swing.JLabel lblBienvenida;
     private javax.swing.JLabel lblComoIniciar;
     private javax.swing.JLabel lblContraseña;

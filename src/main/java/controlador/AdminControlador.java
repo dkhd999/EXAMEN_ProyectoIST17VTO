@@ -32,22 +32,24 @@ public class AdminControlador implements ActionListener {
 
     // --- ESTE ES EL MÉTODO QUE FALTABA Y CAUSABA EL ERROR ---
     public void cargarTablaProcesos(JTable tabla) {
-        // Creamos un modelo de tabla por defecto
-        DefaultTableModel modelo = new DefaultTableModel();
+        try {
+        // 1. Instanciamos el modelo (la clase que sabe hablar con la BDD)
+        modelo.AdminModelo adminModelo = new modelo.AdminModelo();
         
-        // Definimos las columnas (ajústalas a lo que necesite tu vista)
-        modelo.addColumn("ID");
-        modelo.addColumn("Nombre del Proceso");
-        modelo.addColumn("Fecha");
-        modelo.addColumn("Estado");
-
-        // Agregamos una fila de prueba (FALSO) para ver si funciona
-        // Cuando tengas la base de datos, aquí harás el SELECT
-        modelo.addRow(new Object[]{"1", "Elección Consejo 2026", "2026-02-01", "Activo"});
-        modelo.addRow(new Object[]{"2", "Elección Vocales", "2025-12-15", "Finalizado"});
-
-        // Asignamos los datos a la tabla de la vista
-        tabla.setModel(modelo);
+        // 2. Le pedimos los datos REALES
+        // Asegúrate de haber pegado el método 'obtenerTodosLosProcesos' en AdminModelo como te dije antes
+        javax.swing.table.DefaultTableModel datosReales = adminModelo.obtenerTodosLosProcesos();
+        
+        // 3. Si la base de datos devolvió algo, actualizamos la tabla visual
+        if (datosReales != null) {
+            tabla.setModel(datosReales);
+        } else {
+            System.out.println("La consulta devolvió null (verifica tu conexión).");
+        }
+        
+    } catch (Exception e) {
+        System.out.println("Error en el controlador al cargar procesos: " + e);
+     }
     }
 
     @Override
