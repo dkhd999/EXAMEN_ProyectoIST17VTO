@@ -255,20 +255,22 @@ public class AdminModelo {
     }
     return modeloTabla;
     }
-    public boolean crearUsuario(String cedula, String nombres, String correo, String estado) {
-    // Nota: Asignamos una clave por defecto '12345' y valores en 0 para lo académico
-    String sql = "INSERT INTO estudiante (numero_identificacion, nombres, correo_institucional, " +
-                 "password_hash, created_at, ha_votado, habilitado) " +
-                 "VALUES (?, ?, ?, '12345', NOW(), 0, 1)";
+    public boolean crearUsuario(String cedula, String nombres, String correo, String passwordTexto) {
+    
+    // En el SQL usamos el 4to interrogante para la contraseña
+    String sql = "INSERT INTO estudiante " +
+                 "(numero_identificacion, nombres, correo_institucional, password_hash, created_at, ha_votado, habilitado) " +
+                 "VALUES (?, ?, ?, ?, NOW(), 0, 1)";
     
     modelo.ConexionBDD con = new modelo.ConexionBDD();
+    
     try (java.sql.Connection c = con.conectar();
          java.sql.PreparedStatement ps = c.prepareStatement(sql)) {
         
         ps.setString(1, cedula);
         ps.setString(2, nombres);
         ps.setString(3, correo);
-        ps.setString(4, estado);
+        ps.setString(4, passwordTexto); // <--- AQUÍ GUARDAMOS TU NUEVA CONTRASEÑA
         
         ps.executeUpdate();
         return true;

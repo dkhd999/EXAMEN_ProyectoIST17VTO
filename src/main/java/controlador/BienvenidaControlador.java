@@ -86,10 +86,6 @@ public class BienvenidaControlador implements ActionListener {
             if (idEstudiante != -1) {
                 System.out.println("Abriendo ventana de Postulación..."); // Depuración
                 vista.dispose(); 
-                
-                // Asegúrate de pasar el ID al constructor
-                vista.VistaPostulacion vPost = new vista.VistaPostulacion(idEstudiante);
-                vPost.setVisible(true);
             } else {
                 System.out.println("ERROR: No se encontró el estudiante en la BD con ese correo.");
                 JOptionPane.showMessageDialog(vista, "Error: No se pudo obtener tu información de estudiante.");

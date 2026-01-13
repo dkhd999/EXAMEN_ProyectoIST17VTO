@@ -7,7 +7,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import modelo.ConexionBDD;
-import vista.VistaPostulacion;
+
 
 public class ProcesoModelo {
 
