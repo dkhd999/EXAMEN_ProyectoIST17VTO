@@ -143,38 +143,39 @@ public class BienvenidaModelo {
      * Método auxiliar para obtener el ID numérico (PK) usando la cédula.
      * Necesario para abrir la VistaPostulacion.
      */
-    public int obtenerIdEstudiante(String cedula) {
-        int id = -1;
-        Connection con = new ConexionBDD().conectar();
-        PreparedStatement ps = null;
-        ResultSet rs = null;
+    public int obtenerIdEstudiante(String usuario) { // Cambié nombre de var 'cedula' a 'usuario'
+    int id = -1;
+    Connection con = new ConexionBDD().conectar();
+    PreparedStatement ps = null;
+    ResultSet rs = null;
+    
+    // CORRECCIÓN: Buscamos por Cédula O por Correo, igual que en el login
+    String sql = "SELECT id_estudiante FROM estudiante WHERE numero_identificacion = ? OR correo_institucional = ?";
+    
+    try {
+        ps = con.prepareStatement(sql);
+        ps.setString(1, usuario);
+        ps.setString(2, usuario); // Se repite para el segundo ?
         
-       
-        String sql = "SELECT id_estudiante FROM estudiante WHERE correo_institucional = ?";
-        
-        try {
-            ps = con.prepareStatement(sql);
-            ps.setString(1, cedula);
-            rs = ps.executeQuery();
-            if (rs.next()) {
-                id = rs.getInt("id_estudiante");
-            }
-        } catch (SQLException e) {
-            System.err.println("Error obteniendo ID estudiante: " + e);
-        } finally {
-             try { if(con!=null) con.close(); } catch(SQLException e){}
+        rs = ps.executeQuery();
+        if (rs.next()) {
+            id = rs.getInt("id_estudiante");
         }
-        return id;
+    } catch (SQLException e) {
+        System.err.println("Error obteniendo ID estudiante: " + e);
+    } finally {
+        cerrar(con, ps, rs);
     }
+    return id;
+        }
 
-    // --- 5. MÉTODO AUXILIAR PARA CERRAR (¡ESTE ERA EL QUE FALTABA!) ---
     private void cerrar(Connection con, PreparedStatement ps, ResultSet rs) {
         try {
-            if(rs != null) rs.close();
-            if(ps != null) ps.close();
-            if(con != null) con.close();
-        } catch(SQLException e) {
+            if (rs != null) rs.close();
+            if (ps != null) ps.close();
+            if (con != null) con.close();
+        } catch (SQLException e) {
             System.err.println("Error cerrando conexión: " + e.getMessage());
         }
     }
-}
+    }

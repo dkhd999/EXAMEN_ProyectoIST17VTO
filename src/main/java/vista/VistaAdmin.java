@@ -1,8 +1,13 @@
 package vista;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import modelo.AdminModelo;
 import javax.swing.JOptionPane;
 import javax.swing.table.DefaultTableModel;
+import modelo.ConexionBDD;
 import modelo.ValidadorCedula;
 import modelo.ListaModelo;
 
@@ -10,6 +15,8 @@ public class VistaAdmin extends javax.swing.JFrame {
     javax.swing.table.TableRowSorter<javax.swing.table.DefaultTableModel> sorter;
     // 1. INSTANCIAMOS EL MODELO
     AdminModelo modelo = new AdminModelo();
+    modelo.ConexionBDD objetoConexion = new modelo.ConexionBDD();
+    Connection cn = objetoConexion.conectar();
 
     // 2. CONSTRUCTOR
     public VistaAdmin() {
@@ -18,15 +25,11 @@ public class VistaAdmin extends javax.swing.JFrame {
         cargarComboReportes();
         configurarSpinners();
         cargarTablaUsuarios();
+        cargarComboProcesos();
         controlador.AdminControlador adminCtrl = new controlador.AdminControlador(this);
         adminCtrl.cargarTablaProcesos(tblProcesos);// Carga la tabla al abrir la ventana
     }
-
-    // 3. MÉTODO PARA CARGAR LA TABLA (RF-09)
-    public void cargarTablaListas() {
-        DefaultTableModel datos = modelo.obtenerListasPendientes();
-        tblListas.setModel(datos);
-    }
+    
     // 5. LÓGICA BOTÓN APROBAR
     // 5. LÓGICA BOTÓN APROBAR
 
@@ -60,18 +63,15 @@ public class VistaAdmin extends javax.swing.JFrame {
         modelo.AdminModelo admin = new modelo.AdminModelo();
         javax.swing.table.DefaultTableModel datos = (javax.swing.table.DefaultTableModel) admin.obtenerTodosLosEstudiantes();
         
-        // 1. Asignamos los datos a la tabla
         tblUsuarios.setModel(datos);
         
-        // 2. --- NUEVO: Configuramos el buscador ---
         sorter = new javax.swing.table.TableRowSorter<>(datos);
         tblUsuarios.setRowSorter(sorter);
-        // ------------------------------------------
         
-    } catch (Exception e) {
+    } catch (Exception e) { // <--- Asegúrate que el try cierre aquí antes del catch
         System.out.println("Error al cargar la tabla: " + e);
         }
-    }
+   }
 
     // 2. Método que SÍ limpia las cajas de texto
     private void limpiarFormularioUsuario() {
@@ -94,6 +94,101 @@ public class VistaAdmin extends javax.swing.JFrame {
             btnCrearUsuario.setEnabled(true);
         }
     }
+    
+    private void cargarComboProcesos() {
+    /// 1. Usamos DefaultComboBoxModel para que acepte objetos, no solo Strings
+    javax.swing.DefaultComboBoxModel modeloCombo = (javax.swing.DefaultComboBoxModel) cboProcesos.getModel();
+    
+    // 2. Limpiamos
+    modeloCombo.removeAllElements();
+    
+    // 3. Traemos los datos (Activos e Inactivos)
+    modelo.ConvocatoriaModelo modeloDatos = new modelo.ConvocatoriaModelo();
+    java.util.ArrayList<modelo.ProcesoCombo> lista = modeloDatos.obtenerTodosLosProcesos();
+    
+    // 4. Llenamos
+    for (modelo.ProcesoCombo item : lista) {
+        modeloCombo.addElement(item);
+    }
+}
+    // 1. MÉTODO PARA GUARDAR LA LISTA (INSERT)
+    public boolean registrarLista(String nombre, String letra, String plan, String cedulaEstudiante) {
+        // Primero buscamos el ID del estudiante usando su cédula
+        // (Asumimos que tienes un método para sacar el ID del proceso activo, aquí pondré 1 por defecto)
+        
+        String sql = "INSERT INTO listas (nombre_lista, letra_asignada, descripcion, id_proceso, id_candidato_presidente) " +
+                     "VALUES (?, ?, ?, (SELECT id_proceso FROM procesoelectoral WHERE estado = 'Activo' LIMIT 1), " +
+                     "(SELECT id_estudiante FROM estudiante WHERE numero_identificacion = ?))";
+
+        modelo.ConexionBDD con = new modelo.ConexionBDD();
+        try (Connection c = con.conectar();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+
+            ps.setString(1, nombre);
+            ps.setString(2, letra);
+            ps.setString(3, plan);
+            ps.setString(4, cedulaEstudiante);
+
+            ps.executeUpdate();
+            return true;
+        } catch (Exception e) {
+            System.out.println("Error al registrar lista: " + e);
+            return false;
+        }
+    }
+
+    public void cargarTablaListas() {
+    modelo.ListaModelo modeloLista = new modelo.ListaModelo();
+    javax.swing.table.DefaultTableModel modeloTabla = new javax.swing.table.DefaultTableModel();
+    
+    // --- DEFINIR COLUMNAS (El orden importa para el botón) ---
+    modeloTabla.addColumn("ID");             // Columna 0 (Oculta)
+    modeloTabla.addColumn("Nombre Lista");   // Columna 1
+    modeloTabla.addColumn("Letra");          // Columna 2
+    modeloTabla.addColumn("Candidato");      // Columna 3
+    modeloTabla.addColumn("Cédula");         // Columna 4
+    modeloTabla.addColumn("Correo");         // Columna 5
+    modeloTabla.addColumn("Estado");         // Columna 6
+    modeloTabla.addColumn("Plan de Trabajo");// Columna 7
+
+    try {
+        java.sql.ResultSet rs = modeloLista.obtenerListasParaTabla();
+        
+        while (rs != null && rs.next()) {
+            String[] fila = new String[8]; 
+            
+            // --- LLENAR DATOS ---
+            fila[0] = rs.getString("id_lista");      // <--- EL DATO QUE NECESITA EL BOTÓN
+            fila[1] = rs.getString("nombre_lista");
+            fila[2] = rs.getString("letra_asignada");
+            
+            // Lógica para evitar NULLs del JOIN
+            String nombreEst = rs.getString("nombres");
+            fila[3] = (nombreEst != null) ? nombreEst : "Sin Asignar";
+
+            fila[4] = (rs.getString("numero_identificacion") != null) ? rs.getString("numero_identificacion") : "---";
+            fila[5] = (rs.getString("correo_institucional") != null) ? rs.getString("correo_institucional") : "---";
+            
+            fila[6] = rs.getString("estado_lista"); 
+            fila[7] = rs.getString("plan_trabajo");
+            
+            modeloTabla.addRow(fila);
+        }
+        
+        tblListas.setModel(modeloTabla);
+        
+        // --- TRUCO: OCULTAR LA COLUMNA ID (Columna 0) ---
+        // El dato sigue ahí para el botón, pero el usuario no lo ve.
+        tblListas.getColumnModel().getColumn(0).setMinWidth(0);
+        tblListas.getColumnModel().getColumn(0).setMaxWidth(0);
+        tblListas.getColumnModel().getColumn(0).setWidth(0);
+        
+    } catch (Exception e) {
+        System.out.println("Error cargando tabla: " + e.getMessage());
+    }
+}
+
+ 
     @SuppressWarnings("unchecked")
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
@@ -113,6 +208,8 @@ public class VistaAdmin extends javax.swing.JFrame {
         cbxReportes = new javax.swing.JComboBox<>();
         jLabel2 = new javax.swing.JLabel();
         btnGenerarPDF = new javax.swing.JButton();
+        btnFinalizarProceso = new javax.swing.JButton();
+        btnReactivar = new javax.swing.JButton();
         jPanel1 = new javax.swing.JPanel();
         jScrollPane1 = new javax.swing.JScrollPane();
         txtDescripcion = new javax.swing.JTextArea();
@@ -136,6 +233,7 @@ public class VistaAdmin extends javax.swing.JFrame {
         spnIniVoto = new javax.swing.JSpinner();
         spnFinVoto = new javax.swing.JSpinner();
         btnActualizarFechas = new javax.swing.JButton();
+        cboProcesos = new javax.swing.JComboBox<>();
         jPanel4 = new javax.swing.JPanel();
         txtIdUsuario = new javax.swing.JTextField();
         jLabel3 = new javax.swing.JLabel();
@@ -218,9 +316,9 @@ public class VistaAdmin extends javax.swing.JFrame {
                         .addGap(47, 47, 47)
                         .addComponent(jScrollPane3, javax.swing.GroupLayout.PREFERRED_SIZE, 946, javax.swing.GroupLayout.PREFERRED_SIZE))
                     .addGroup(jPanel2Layout.createSequentialGroup()
-                        .addGap(137, 137, 137)
+                        .addGap(129, 129, 129)
                         .addComponent(btnAprobar)
-                        .addGap(162, 162, 162)
+                        .addGap(170, 170, 170)
                         .addComponent(btnRechazar)
                         .addGap(187, 187, 187)
                         .addComponent(btnActualizar)))
@@ -273,6 +371,16 @@ public class VistaAdmin extends javax.swing.JFrame {
         btnGenerarPDF.setText("Generar PDF");
         btnGenerarPDF.addActionListener(this::btnGenerarPDFActionPerformed);
 
+        btnFinalizarProceso.setBackground(new java.awt.Color(255, 153, 153));
+        btnFinalizarProceso.setFont(new java.awt.Font("Segoe UI", 1, 18)); // NOI18N
+        btnFinalizarProceso.setText("Finalizar Proceso");
+        btnFinalizarProceso.addActionListener(this::btnFinalizarProcesoActionPerformed);
+
+        btnReactivar.setBackground(new java.awt.Color(102, 255, 102));
+        btnReactivar.setFont(new java.awt.Font("Segoe UI", 1, 18)); // NOI18N
+        btnReactivar.setText("Reactivar (Pruebas)");
+        btnReactivar.addActionListener(this::btnReactivarActionPerformed);
+
         javax.swing.GroupLayout jPanel3Layout = new javax.swing.GroupLayout(jPanel3);
         jPanel3.setLayout(jPanel3Layout);
         jPanel3Layout.setHorizontalGroup(
@@ -300,8 +408,12 @@ public class VistaAdmin extends javax.swing.JFrame {
                         .addGap(175, 175, 175)
                         .addComponent(jLabel1, javax.swing.GroupLayout.PREFERRED_SIZE, 356, javax.swing.GroupLayout.PREFERRED_SIZE))
                     .addGroup(jPanel3Layout.createSequentialGroup()
-                        .addGap(351, 351, 351)
-                        .addComponent(ListabtnActualizar)))
+                        .addGap(108, 108, 108)
+                        .addComponent(ListabtnActualizar)
+                        .addGap(61, 61, 61)
+                        .addComponent(btnFinalizarProceso)
+                        .addGap(73, 73, 73)
+                        .addComponent(btnReactivar)))
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         jPanel3Layout.setVerticalGroup(
@@ -320,9 +432,12 @@ public class VistaAdmin extends javax.swing.JFrame {
                         .addComponent(jLabel1)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addComponent(jScrollPane5, javax.swing.GroupLayout.PREFERRED_SIZE, 542, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addGap(18, 18, 18)
-                .addComponent(ListabtnActualizar)
-                .addContainerGap(22, Short.MAX_VALUE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(ListabtnActualizar, javax.swing.GroupLayout.PREFERRED_SIZE, 32, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(btnFinalizarProceso)
+                    .addComponent(btnReactivar))
+                .addContainerGap(28, Short.MAX_VALUE))
         );
 
         tabPrincipal.addTab("Listas Proceso", jPanel3);
@@ -376,17 +491,15 @@ public class VistaAdmin extends javax.swing.JFrame {
         btnActualizarFechas.setText("Actualizar fechas");
         btnActualizarFechas.addActionListener(this::btnActualizarFechasActionPerformed);
 
+        cboProcesos.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Item 1", "Item 2", "Item 3", "Item 4" }));
+        cboProcesos.addActionListener(this::cboProcesosActionPerformed);
+
         javax.swing.GroupLayout jPanel1Layout = new javax.swing.GroupLayout(jPanel1);
         jPanel1.setLayout(jPanel1Layout);
         jPanel1Layout.setHorizontalGroup(
             jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel1Layout.createSequentialGroup()
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                    .addGroup(jPanel1Layout.createSequentialGroup()
-                        .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(lblReglamento, javax.swing.GroupLayout.PREFERRED_SIZE, 115, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(jScrollPane2, javax.swing.GroupLayout.PREFERRED_SIZE, 553, javax.swing.GroupLayout.PREFERRED_SIZE)))
                     .addGroup(jPanel1Layout.createSequentialGroup()
                         .addGap(18, 18, 18)
                         .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -397,60 +510,75 @@ public class VistaAdmin extends javax.swing.JFrame {
                             .addComponent(lblFinPos, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                             .addComponent(lblIniVo, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                             .addComponent(lblFinVoto, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addGroup(jPanel1Layout.createSequentialGroup()
-                                .addGap(18, 18, 18)
+                        .addGap(226, 226, 226))
+                    .addGroup(javax.swing.GroupLayout.Alignment.LEADING, jPanel1Layout.createSequentialGroup()
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                            .addGroup(javax.swing.GroupLayout.Alignment.LEADING, jPanel1Layout.createSequentialGroup()
+                                .addGap(30, 30, 30)
+                                .addComponent(btnActualizarFechas, javax.swing.GroupLayout.PREFERRED_SIZE, 157, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addGap(59, 59, 59)
                                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(dcFinPost, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(dcIniPost, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(dcIniVoto, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(txtTitulo, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                            .addGroup(jPanel1Layout.createSequentialGroup()
-                                .addGap(18, 18, 18)
-                                .addComponent(dcFinVoto, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE))
-                            .addGroup(jPanel1Layout.createSequentialGroup()
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(btnGuardarProceso, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(btnActualizarFechas, javax.swing.GroupLayout.PREFERRED_SIZE, 157, javax.swing.GroupLayout.PREFERRED_SIZE))))
-                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addGroup(jPanel1Layout.createSequentialGroup()
-                                .addGap(58, 58, 58)
-                                .addComponent(spnIniPost, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel1Layout.createSequentialGroup()
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(spnFinPost, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(spnIniVoto, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(spnFinVoto, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))))
-                        .addGap(67, 67, 67)
-                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(lblDesP, javax.swing.GroupLayout.PREFERRED_SIZE, 170, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 552, javax.swing.GroupLayout.PREFERRED_SIZE))))
-                .addGap(996, 996, 996))
+                                    .addComponent(cboProcesos, javax.swing.GroupLayout.PREFERRED_SIZE, 283, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                    .addComponent(txtTitulo, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                    .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING, false)
+                                        .addGroup(jPanel1Layout.createSequentialGroup()
+                                            .addComponent(dcFinVoto, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                                            .addComponent(spnFinVoto, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                                        .addGroup(jPanel1Layout.createSequentialGroup()
+                                            .addComponent(dcIniVoto, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                                            .addComponent(spnIniVoto, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                                        .addGroup(javax.swing.GroupLayout.Alignment.LEADING, jPanel1Layout.createSequentialGroup()
+                                            .addComponent(dcFinPost, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                                            .addComponent(spnFinPost, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                                        .addGroup(javax.swing.GroupLayout.Alignment.LEADING, jPanel1Layout.createSequentialGroup()
+                                            .addComponent(dcIniPost, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                            .addGap(54, 54, 54)
+                                            .addComponent(spnIniPost, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))))
+                            .addGroup(javax.swing.GroupLayout.Alignment.LEADING, jPanel1Layout.createSequentialGroup()
+                                .addGap(268, 268, 268)
+                                .addComponent(btnGuardarProceso, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                        .addGap(0, 0, Short.MAX_VALUE)))
+                .addGap(36, 36, 36)
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                    .addComponent(jScrollPane2, javax.swing.GroupLayout.PREFERRED_SIZE, 553, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 552, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addGap(1183, 1183, 1183))
+            .addGroup(jPanel1Layout.createSequentialGroup()
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(jPanel1Layout.createSequentialGroup()
+                        .addGap(585, 585, 585)
+                        .addComponent(lblDesP, javax.swing.GroupLayout.PREFERRED_SIZE, 170, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addGroup(jPanel1Layout.createSequentialGroup()
+                        .addGap(580, 580, 580)
+                        .addComponent(lblReglamento, javax.swing.GroupLayout.PREFERRED_SIZE, 115, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         jPanel1Layout.setVerticalGroup(
             jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel1Layout.createSequentialGroup()
-                .addGap(0, 38, Short.MAX_VALUE)
+                .addGap(0, 13, Short.MAX_VALUE)
                 .addComponent(lblDesP)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel1Layout.createSequentialGroup()
                         .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(lblTitulo)
-                            .addComponent(txtTitulo, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                        .addGap(18, 18, 18)
-                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
                             .addGroup(jPanel1Layout.createSequentialGroup()
-                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                                    .addComponent(spnIniPost, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(dcIniPost, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(lblIniPos))
-                                .addGap(22, 22, 22)
-                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(dcFinPost, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(lblFinPos, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, 20, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                                .addComponent(lblTitulo)
+                                .addGap(20, 20, 20))
+                            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel1Layout.createSequentialGroup()
+                                .addComponent(txtTitulo, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addGap(18, 18, 18)))
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(lblIniPos)
+                            .addComponent(dcIniPost, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addComponent(spnIniPost, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addGap(22, 22, 22)
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(lblFinPos, javax.swing.GroupLayout.PREFERRED_SIZE, 20, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addComponent(dcFinPost, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                             .addComponent(spnFinPost, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -459,21 +587,25 @@ public class VistaAdmin extends javax.swing.JFrame {
                                 .addComponent(dcIniVoto, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                                 .addComponent(lblIniVo, javax.swing.GroupLayout.PREFERRED_SIZE, 20, javax.swing.GroupLayout.PREFERRED_SIZE)))
                         .addGap(18, 18, 18)
-                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                                .addComponent(dcFinVoto, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addComponent(lblFinVoto, javax.swing.GroupLayout.PREFERRED_SIZE, 20, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                            .addComponent(dcFinVoto, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addComponent(lblFinVoto, javax.swing.GroupLayout.PREFERRED_SIZE, 20, javax.swing.GroupLayout.PREFERRED_SIZE)
                             .addComponent(spnFinVoto, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                        .addGap(33, 33, 33)
+                        .addGap(54, 54, 54)
                         .addComponent(btnGuardarProceso, javax.swing.GroupLayout.PREFERRED_SIZE, 32, javax.swing.GroupLayout.PREFERRED_SIZE))
                     .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 259, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addGap(32, 32, 32)
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(lblReglamento)
-                    .addComponent(btnActualizarFechas, javax.swing.GroupLayout.PREFERRED_SIZE, 32, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                .addComponent(jScrollPane2, javax.swing.GroupLayout.PREFERRED_SIZE, 259, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(25, Short.MAX_VALUE))
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(jPanel1Layout.createSequentialGroup()
+                        .addGap(26, 26, 26)
+                        .addComponent(lblReglamento)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(jScrollPane2, javax.swing.GroupLayout.PREFERRED_SIZE, 259, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addGroup(jPanel1Layout.createSequentialGroup()
+                        .addGap(113, 113, 113)
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                            .addComponent(btnActualizarFechas, javax.swing.GroupLayout.PREFERRED_SIZE, 32, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addComponent(cboProcesos, javax.swing.GroupLayout.PREFERRED_SIZE, 32, javax.swing.GroupLayout.PREFERRED_SIZE))))
+                .addContainerGap(61, Short.MAX_VALUE))
         );
 
         tabPrincipal.addTab("Crear Proceso", jPanel1);
@@ -569,6 +701,18 @@ public class VistaAdmin extends javax.swing.JFrame {
                 .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel4Layout.createSequentialGroup()
                         .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(jLabel6, javax.swing.GroupLayout.PREFERRED_SIZE, 84, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addGroup(jPanel4Layout.createSequentialGroup()
+                                .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                                    .addComponent(btnCrearUsuario)
+                                    .addComponent(jLabel5, javax.swing.GroupLayout.PREFERRED_SIZE, 112, javax.swing.GroupLayout.PREFERRED_SIZE))
+                                .addGap(66, 66, 66)
+                                .addComponent(btnEditarUsuario)))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 68, Short.MAX_VALUE)
+                        .addComponent(btnLimpiarUsuario)
+                        .addGap(41, 41, 41))
+                    .addGroup(jPanel4Layout.createSequentialGroup()
+                        .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addGroup(jPanel4Layout.createSequentialGroup()
                                 .addGap(62, 62, 62)
                                 .addComponent(btnEliminarUsuario)
@@ -580,27 +724,15 @@ public class VistaAdmin extends javax.swing.JFrame {
                                     .addComponent(jLabel4, javax.swing.GroupLayout.PREFERRED_SIZE, 175, javax.swing.GroupLayout.PREFERRED_SIZE)
                                     .addComponent(jLabel3, javax.swing.GroupLayout.PREFERRED_SIZE, 74, javax.swing.GroupLayout.PREFERRED_SIZE)
                                     .addComponent(jLabel7, javax.swing.GroupLayout.PREFERRED_SIZE, 129, javax.swing.GroupLayout.PREFERRED_SIZE))
-                                .addGap(110, 110, 110)
+                                .addGap(82, 82, 82)
                                 .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                                    .addComponent(txtIdUsuario, javax.swing.GroupLayout.DEFAULT_SIZE, 126, Short.MAX_VALUE)
-                                    .addComponent(txtCedula, javax.swing.GroupLayout.DEFAULT_SIZE, 126, Short.MAX_VALUE)
-                                    .addComponent(txtNombre, javax.swing.GroupLayout.DEFAULT_SIZE, 126, Short.MAX_VALUE)
-                                    .addComponent(txtCorreo, javax.swing.GroupLayout.DEFAULT_SIZE, 126, Short.MAX_VALUE)
-                                    .addComponent(cboEstadoUsuario, 0, 126, Short.MAX_VALUE)
-                                    .addComponent(password))))
-                        .addGap(0, 0, Short.MAX_VALUE))
-                    .addGroup(jPanel4Layout.createSequentialGroup()
-                        .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(jLabel6, javax.swing.GroupLayout.PREFERRED_SIZE, 84, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addGroup(jPanel4Layout.createSequentialGroup()
-                                .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                                    .addComponent(btnCrearUsuario)
-                                    .addComponent(jLabel5, javax.swing.GroupLayout.PREFERRED_SIZE, 112, javax.swing.GroupLayout.PREFERRED_SIZE))
-                                .addGap(66, 66, 66)
-                                .addComponent(btnEditarUsuario)))
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 68, Short.MAX_VALUE)
-                        .addComponent(btnLimpiarUsuario)
-                        .addGap(41, 41, 41)))
+                                    .addComponent(password)
+                                    .addComponent(txtCorreo)
+                                    .addComponent(cboEstadoUsuario, 0, 173, Short.MAX_VALUE)
+                                    .addComponent(txtNombre)
+                                    .addComponent(txtCedula)
+                                    .addComponent(txtIdUsuario))))
+                        .addGap(0, 0, Short.MAX_VALUE)))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 1, Short.MAX_VALUE)
                 .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
                     .addGroup(jPanel4Layout.createSequentialGroup()
@@ -628,9 +760,7 @@ public class VistaAdmin extends javax.swing.JFrame {
                                 .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                                     .addComponent(jLabel3)
                                     .addComponent(txtCedula, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                            .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                                .addComponent(txtIdUsuario, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addComponent(jLabel7))))
+                            .addComponent(jLabel7)))
                     .addGroup(jPanel4Layout.createSequentialGroup()
                         .addGap(12, 12, 12)
                         .addComponent(jLabel9)
@@ -638,7 +768,8 @@ public class VistaAdmin extends javax.swing.JFrame {
                         .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                             .addComponent(jLabel8)
                             .addComponent(txtBuscar, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(btnBuscar))))
+                            .addComponent(btnBuscar)
+                            .addComponent(txtIdUsuario, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))))
                 .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel4Layout.createSequentialGroup()
                         .addGap(40, 40, 40)
@@ -680,6 +811,7 @@ public class VistaAdmin extends javax.swing.JFrame {
         lblNombreLista.setText("Nombre de la Lista:");
 
         comboBoxLetra.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "A", "B", "C" }));
+        comboBoxLetra.addActionListener(this::comboBoxLetraActionPerformed);
 
         btnRegistrarLista.setBackground(new java.awt.Color(102, 255, 51));
         btnRegistrarLista.setFont(new java.awt.Font("Segoe UI", 1, 18)); // NOI18N
@@ -699,6 +831,8 @@ public class VistaAdmin extends javax.swing.JFrame {
         LblBusquedaEs.setFont(new java.awt.Font("Segoe UI", 1, 18)); // NOI18N
         LblBusquedaEs.setForeground(new java.awt.Color(255, 51, 51));
         LblBusquedaEs.setText("Buscar Estudiante");
+
+        txtBusquedaEst.addActionListener(this::txtBusquedaEstActionPerformed);
 
         jLabel10.setText("Ingrese la Cédula ");
 
@@ -799,35 +933,55 @@ public class VistaAdmin extends javax.swing.JFrame {
 
     private void btnGuardarProcesoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnGuardarProcesoActionPerformed
 
-        try {
-            // ... (Tus validaciones de siempre) ...
+      // 1. Obtener textos
+    String titulo = txtTitulo.getText().trim();
+    String descripcion = txtDescripcion.getText().trim(); // JTextArea de descripción
+    String reglamento = txtReglamento.getText().trim();   // JTextArea de reglamento
+    
+    // 2. Validar que no estén vacíos
+    if (titulo.isEmpty() || descripcion.isEmpty() || reglamento.isEmpty()) {
+        javax.swing.JOptionPane.showMessageDialog(this, "Por favor llene el Título, Descripción y Reglamento.");
+        return;
+    }
+    
+    // 3. Validar fechas (Que no sean nulas)
+    if (dcIniPost.getDate() == null || dcFinPost.getDate() == null || 
+        dcIniVoto.getDate() == null || dcFinVoto.getDate() == null) {
+        javax.swing.JOptionPane.showMessageDialog(this, "Seleccione todas las fechas del calendario.");
+        return;
+    }
 
-            // 1. COMBINAR FECHAS
-            java.util.Date inicioPost = combinarFechaYHora(dcIniPost.getDate(), (java.util.Date) spnIniPost.getValue());
-            java.util.Date finPost    = combinarFechaYHora(dcFinPost.getDate(), (java.util.Date) spnFinPost.getValue());
-            // ... haz lo mismo para voto ...
+    try {
+        // 4. Combinar Fecha + Hora (Usando tu método auxiliar)
+        java.sql.Timestamp tsIniPost = combinarFechaHora(dcIniPost.getDate(), spnIniPost.getValue());
+        java.sql.Timestamp tsFinPost = combinarFechaHora(dcFinPost.getDate(), spnFinPost.getValue());
+        java.sql.Timestamp tsIniVoto = combinarFechaHora(dcIniVoto.getDate(), spnIniVoto.getValue());
+        java.sql.Timestamp tsFinVoto = combinarFechaHora(dcFinVoto.getDate(), spnFinVoto.getValue());
 
-            // =================================================================
-            //   PRUEBA VISUAL (Agrega esto para ver si funciona)
-            // =================================================================
-            java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss");
+        // 5. ID DEL CREADOR
+        // IMPORTANTE: Aquí deberías poner el ID del admin logueado. 
+        // Por ahora pongo '1' fijo para que funcione.
+        int idCreador = 1; 
 
-            String mensaje = "Voy a guardar esto en la Base de Datos:\n\n" +
-            "Inicio Post: " + sdf.format(inicioPost) + "\n" +
-            "Fin Post:    " + sdf.format(finPost);
-
-            int confirmacion = javax.swing.JOptionPane.showConfirmDialog(this, mensaje + "\n\n¿La hora es correcta?");
-
-            if (confirmacion != 0) return; // Si dices que NO, se cancela y no guarda nada
-            // =================================================================
-
-            // 2. ENVIAR AL CONTROLADOR (Tu código normal sigue aquí)
-            controlador.AdminControlador adminCtrl = new controlador.AdminControlador(this);
-            // ... adminCtrl.crearProceso(...)
-
-        } catch (Exception e) {
-            e.printStackTrace();
+        // 6. Guardar en BD
+        modelo.ConvocatoriaModelo modelo = new modelo.ConvocatoriaModelo();
+        
+        if (modelo.crearProceso(titulo, descripcion, reglamento, tsIniPost, tsFinPost, tsIniVoto, tsFinVoto, idCreador)) {
+            javax.swing.JOptionPane.showMessageDialog(this, "¡Proceso Electoral Creado Exitosamente!");
+            
+            // Limpiar campos
+            txtTitulo.setText("");
+            txtDescripcion.setText("");
+            txtReglamento.setText("");
+            // Si quieres refrescar el ComboBox de la otra pestaña, llámalo aquí:
+            cargarComboProcesos(); 
+        } else {
+            javax.swing.JOptionPane.showMessageDialog(this, "Error al guardar en la base de datos.");
         }
+
+    } catch (Exception e) {
+        javax.swing.JOptionPane.showMessageDialog(this, "Error en fechas: " + e.getMessage());
+    }
     }//GEN-LAST:event_btnGuardarProcesoActionPerformed
 
     private void btnGenerarPDFActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnGenerarPDFActionPerformed
@@ -1032,17 +1186,24 @@ public class VistaAdmin extends javax.swing.JFrame {
         javax.swing.JOptionPane.showMessageDialog(this, "Seleccione un usuario primero.");
         return;
     }
-    Object[] botones = {"SÍ", "NO"};
-    // Mensaje actualizado
-    int confirmacion = javax.swing.JOptionPane.showConfirmDialog(
-            this, 
-            "¿Desea INHABILITAR a este estudiante?\nSus datos se conservarán, pero no podrá votar.",
-            "Confirmar Inhabilitación",
+
+    // 1. Definimos los textos de los botones en Español
+    Object[] opciones = {"SI", "NO"};
+
+    // 2. Usamos showOptionDialog en lugar de showConfirmDialog
+    int confirmacion = javax.swing.JOptionPane.showOptionDialog(
+            this,
+            "¿Desea INHABILITAR a este estudiante?\nSus datos se conservarán, pero no podrá votar.", // Mensaje
+            "Confirmar Inhabilitación", // Título
             javax.swing.JOptionPane.YES_NO_OPTION,
-            javax.swing.JOptionPane.WARNING_MESSAGE
+            javax.swing.JOptionPane.WARNING_MESSAGE,
+            null,    // Icono (null para usar el default)
+            opciones, // <--- AQUÍ PASAMOS TU ARREGLO CON "SI" Y "NO"
+            opciones[0] // El botón seleccionado por defecto ("SI")
     );
     
-    if (confirmacion == javax.swing.JOptionPane.YES_OPTION) {
+    // 3. Verificamos si seleccionó la opción 0 (que corresponde a "SI")
+    if (confirmacion == 0) {
         int id = Integer.parseInt(txtIdUsuario.getText());
         modelo.AdminModelo admin = new modelo.AdminModelo();
         
@@ -1095,28 +1256,33 @@ public class VistaAdmin extends javax.swing.JFrame {
     }//GEN-LAST:event_btnBuscarActionPerformed
 
     private void btnHabilitarUsuarioActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnHabilitarUsuarioActionPerformed
-                                                  
     // 1. Validar selección
     if (txtIdUsuario.getText().isEmpty()) {
         javax.swing.JOptionPane.showMessageDialog(this, "Por favor, selecciona un usuario inactivo de la tabla.");
         return;
     }
-    Object[] botones = {"SÍ", "NO"};
-    // 2. Pregunta de seguridad
-    int confirmacion = javax.swing.JOptionPane.showConfirmDialog(
+
+    // 2. Definimos los botones en Español
+    Object[] opciones = {"SÍ", "NO"};
+
+    // 3. Usamos showOptionDialog (Igual que en el botón eliminar)
+    int confirmacion = javax.swing.JOptionPane.showOptionDialog(
             this, 
             "¿Desea REACTIVAR a este estudiante?\nPodrá volver a acceder al sistema.",
             "Confirmar Reactivación",
             javax.swing.JOptionPane.YES_NO_OPTION,
-            javax.swing.JOptionPane.QUESTION_MESSAGE
+            javax.swing.JOptionPane.QUESTION_MESSAGE,
+            null,        // Icono default
+            opciones,    // <--- Pasamos el arreglo "opciones"
+            opciones[0]  // Selección por defecto ("SÍ")
     );
 
-    // 3. Ejecutar acción
-    if (confirmacion == javax.swing.JOptionPane.YES_OPTION) {
+    // 4. Verificamos si eligió la opción 0 ("SÍ")
+    if (confirmacion == 0) {
         int id = Integer.parseInt(txtIdUsuario.getText());
         
         modelo.AdminModelo admin = new modelo.AdminModelo();
-        boolean exito = admin.habilitarUsuario(id); // Llamamos al método nuevo
+        boolean exito = admin.habilitarUsuario(id); 
 
         if (exito) {
             javax.swing.JOptionPane.showMessageDialog(this, "Usuario habilitado exitosamente.");
@@ -1133,110 +1299,315 @@ public class VistaAdmin extends javax.swing.JFrame {
     }//GEN-LAST:event_txtCedulaActionPerformed
 
     private void btnRegistrarListaActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnRegistrarListaActionPerformed
-    // 1. OBTENER DATOS DE TUS VARIABLES
-    // Usamos txtBusquedaEst como el campo donde escriben la cédula del representante
-    String cedula = txtBusquedaEst.getText().trim(); 
-    String nombreLista = txtNombreLista.getText().trim();
+    // 1. Obtener datos de las cajas de texto
+    String cedula = txtBusquedaEst.getText(); // Ajusta el nombre de tu variable
+    String nombreLista = txtNombreLista.getText();
     String letra = comboBoxLetra.getSelectedItem().toString();
-    String plan = txtAreaPlan.getText().trim(); // El JTextArea también usa getText()
+    String plan = txtAreaPlan.getText();
 
-    // 2. VALIDAR QUE NO ESTÉN VACÍOS
-    if (cedula.isEmpty() || nombreLista.isEmpty() || plan.isEmpty()) {
-        javax.swing.JOptionPane.showMessageDialog(this, 
-            "Por favor complete todos los campos:\n- Cédula del Estudiante\n- Nombre de la Lista\n- Plan de Trabajo");
-        return;
+    if(cedula.isEmpty() || nombreLista.isEmpty()){
+         javax.swing.JOptionPane.showMessageDialog(this, "Complete todos los campos");
+         return;
     }
 
-    // 3. LLAMAR AL MODELO
-    modelo.ListaModelo modeloLista = new modelo.ListaModelo();
-    
-    boolean exito = modeloLista.registrarListaAdmin(nombreLista, letra, plan, cedula);
+    // 2. Guardar en Base de Datos
+    modelo.ListaModelo modelo = new modelo.ListaModelo();
+    boolean exito = modelo.registrarLista(nombreLista, letra, plan, cedula);
 
     if (exito) {
-        javax.swing.JOptionPane.showMessageDialog(this, "¡Lista '" + letra + "' registrada correctamente!");
+        javax.swing.JOptionPane.showMessageDialog(this, "¡Lista Registrada con Éxito!");
         
-        // Limpiar formulario
+        // LIMPIAR CAMPOS
         txtBusquedaEst.setText("");
         txtNombreLista.setText("");
         txtAreaPlan.setText("");
-        // Si tienes una tabla de listas en otra pestaña, recuerda actualizarla luego
-        // cargarTablaListas(); 
+
+        // -----------------------------------------------------------
+        // 3. ¡AQUÍ ESTÁ LA MAGIA! - REFRESCAR LA OTRA PESTAÑA
+        // -----------------------------------------------------------
+        cargarTablaListas(); 
+        
     } else {
-        javax.swing.JOptionPane.showMessageDialog(this, 
-            "Error al registrar. Verifique:\n1. Que la cédula del estudiante sea correcta.\n2. Que exista una Elección 'Activa' creada en el sistema.");
+        javax.swing.JOptionPane.showMessageDialog(this, "Error al registrar. Verifique que la cédula exista.");
     }
     }//GEN-LAST:event_btnRegistrarListaActionPerformed
 
     private void btnActualizarFechasActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnActualizarFechasActionPerformed
-        // 1. Validar que las fechas no sean nulas
-    // 1. Validar que las fechas no sean nulas
-    if (dcIniPost.getDate() == null || dcFinPost.getDate() == null || 
-        dcIniVoto.getDate() == null || dcFinVoto.getDate() == null) {
-        javax.swing.JOptionPane.showMessageDialog(this, "Seleccione todas las fechas en los calendarios.");
+    // 1. VALIDACIÓN
+    if (cboProcesos.getSelectedIndex() == -1 || cboProcesos.getSelectedItem() == null) {
+        javax.swing.JOptionPane.showMessageDialog(this, "Por favor, seleccione un proceso.");
         return;
     }
 
     try {
-        // 2. Instanciamos el modelo AHORA (antes de preguntar)
-        modelo.ConvocatoriaModelo modelo = new modelo.ConvocatoriaModelo();
+        // --- CORRECCIÓN AQUÍ: Usamos ProcesoCombo, que es lo que dice tu error ---
+        modelo.ProcesoCombo procesoSeleccionado = (modelo.ProcesoCombo) cboProcesos.getSelectedItem();
+        int idProceso = procesoSeleccionado.getId(); 
 
-        // 3. BUSCAMOS EL NOMBRE DEL PROCESO ACTIVO
-        String nombreProceso = modelo.obtenerNombreProcesoActivo();
+        // 2. OBTENER FECHAS Y HORAS
+        // Asegúrate de usar los nombres de TUS variables (jSpinner1, etc.)
+        java.sql.Timestamp fechaInicioPost = combinarFechaHora(dcIniPost.getDate(), spnIniPost.getValue());
+        java.sql.Timestamp fechaFinPost    = combinarFechaHora(dcFinPost.getDate(), spnFinPost.getValue());
+        java.sql.Timestamp fechaInicioVoto = combinarFechaHora(dcIniVoto.getDate(), spnIniVoto.getValue());
+        java.sql.Timestamp fechaFinVoto    = combinarFechaHora(dcFinVoto.getDate(), spnFinVoto.getValue());
 
-        // Si es null, detenemos todo porque no hay qué editar
-        if (nombreProceso == null) {
-            javax.swing.JOptionPane.showMessageDialog(this, 
-                "No existe ningún proceso electoral 'Activo' para modificar.",
-                "Alerta", javax.swing.JOptionPane.WARNING_MESSAGE);
-            return;
+        // 3. ACTUALIZAR EN BASE DE DATOS
+        modelo.ConexionBDD objetoConexion = new modelo.ConexionBDD();
+        // CORRECCIÓN SQL: Asegúrate de que la tabla se llama 'procesoelectoral'
+        String sql = "UPDATE procesoelectoral SET " +
+                     "fecha_inicio_postulacion = ?, " +
+                     "fecha_fin_postulacion = ?, " +
+                     "fecha_inicio_votacion = ?, " +
+                     "fecha_fin_votacion = ? " +
+                     "WHERE id_proceso = ?";
+
+        java.sql.Connection cn = objetoConexion.conectar();
+        java.sql.PreparedStatement pst = cn.prepareStatement(sql);
+
+        pst.setTimestamp(1, fechaInicioPost);
+        pst.setTimestamp(2, fechaFinPost);
+        pst.setTimestamp(3, fechaInicioVoto);
+        pst.setTimestamp(4, fechaFinVoto);
+        pst.setInt(5, idProceso);
+
+        int resultado = pst.executeUpdate();
+
+        if (resultado > 0) {
+            javax.swing.JOptionPane.showMessageDialog(this, "¡Fechas actualizadas correctamente!");
+        } else {
+            javax.swing.JOptionPane.showMessageDialog(this, "No se pudo actualizar.");
         }
-
-        // 4. Función auxiliar para UNIR Fecha + Hora
-        java.sql.Timestamp tsIniPost = combinarFechaHora(dcIniPost.getDate(), spnIniPost.getValue());
-        java.sql.Timestamp tsFinPost = combinarFechaHora(dcFinPost.getDate(), spnFinPost.getValue());
-        java.sql.Timestamp tsIniVoto = combinarFechaHora(dcIniVoto.getDate(), spnIniVoto.getValue());
-        java.sql.Timestamp tsFinVoto = combinarFechaHora(dcFinVoto.getDate(), spnFinVoto.getValue());
-
-        // 5. Confirmación CON EL NOMBRE
-        int confirm = javax.swing.JOptionPane.showConfirmDialog(this, 
-                "Se van a modificar las fechas del proceso:\n\n" + 
-                "" + nombreProceso.toUpperCase() + "\n\n" +
-                "¿Está seguro de realizar este cambio?",
-                "Confirmar Actualización", javax.swing.JOptionPane.YES_NO_OPTION);
         
-        if (confirm == javax.swing.JOptionPane.YES_OPTION) {
-            
-            if (modelo.actualizarCronograma(tsIniPost, tsFinPost, tsIniVoto, tsFinVoto)) {
-                javax.swing.JOptionPane.showMessageDialog(this, "¡El cronograma de '" + nombreProceso + "' se actualizó correctamente!");
-            } else {
-                javax.swing.JOptionPane.showMessageDialog(this, "Error al actualizar en la base de datos.");
-            }
-        }
+        cn.close();
 
+    } catch (ClassCastException e) {
+        javax.swing.JOptionPane.showMessageDialog(this, "Error de tipo de dato: " + e.getMessage());
     } catch (Exception e) {
-        javax.swing.JOptionPane.showMessageDialog(this, "Error en los formatos de fecha/hora: " + e.getMessage());
+        System.out.println("Error: " + e);
+        javax.swing.JOptionPane.showMessageDialog(this, "Error: " + e.getMessage());
     }
-}
-
-// --- AGREGA ESTE MÉTODO AUXILIAR AL FINAL DE TU CLASE VistaAdmin ---
-// Sirve para mezclar el JDateChooser con el JSpinner
-private java.sql.Timestamp combinarFechaHora(java.util.Date fecha, Object horaObj) {
+    }//GEN-LAST:event_btnActualizarFechasActionPerformed
+    private java.sql.Timestamp combinarFechaHora(java.util.Date fecha, Object horaSpinner) {
+    if (fecha == null) return null;
+    
     java.util.Calendar calFecha = java.util.Calendar.getInstance();
     calFecha.setTime(fecha); // Pone el día/mes/año del JDateChooser
+    
+    // Verificamos que el spinner tenga una fecha válida
+    if (horaSpinner instanceof java.util.Date) {
+        java.util.Date horaDate = (java.util.Date) horaSpinner;
+        java.util.Calendar calHora = java.util.Calendar.getInstance();
+        calHora.setTime(horaDate); // Pone la hora/min/seg del Spinner
 
-    java.util.Date horaDate = (java.util.Date) horaObj; // El spinner devuelve un Date con la hora
-    java.util.Calendar calHora = java.util.Calendar.getInstance();
-    calHora.setTime(horaDate); // Pone la hora/min/seg del Spinner
-
-    // Mezclamos
-    calFecha.set(java.util.Calendar.HOUR_OF_DAY, calHora.get(java.util.Calendar.HOUR_OF_DAY));
-    calFecha.set(java.util.Calendar.MINUTE, calHora.get(java.util.Calendar.MINUTE));
-    calFecha.set(java.util.Calendar.SECOND, 0);
-    calFecha.set(java.util.Calendar.MILLISECOND, 0);
-
+        // Mezclamos
+        calFecha.set(java.util.Calendar.HOUR_OF_DAY, calHora.get(java.util.Calendar.HOUR_OF_DAY));
+        calFecha.set(java.util.Calendar.MINUTE, calHora.get(java.util.Calendar.MINUTE));
+        calFecha.set(java.util.Calendar.SECOND, 0);
+        calFecha.set(java.util.Calendar.MILLISECOND, 0);
+    }
+    
     return new java.sql.Timestamp(calFecha.getTimeInMillis());
+}
+    private void cboProcesosActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cboProcesosActionPerformed
+    // Si no hay nada seleccionado, no hacemos nada
+    if (cboProcesos.getSelectedItem() == null) return;
 
-    }//GEN-LAST:event_btnActualizarFechasActionPerformed
+    try {
+        // 1. Convertimos la selección a nuestro objeto
+        modelo.ProcesoCombo item = (modelo.ProcesoCombo) cboProcesos.getSelectedItem();
+        int idSeleccionado = item.getId(); // Obtenemos el ID oculto
+
+        // 2. Buscamos las fechas en la BD
+        modelo.ConvocatoriaModelo modelo = new modelo.ConvocatoriaModelo();
+        java.sql.ResultSet rs = modelo.obtenerFechasPorId(idSeleccionado);
+
+        if (rs != null && rs.next()) {
+            // 3. Llenamos los Calendarios (DateChooser)
+            dcIniPost.setDate(rs.getTimestamp("fecha_inicio_postulacion"));
+            dcFinPost.setDate(rs.getTimestamp("fecha_fin_postulacion"));
+            dcIniVoto.setDate(rs.getTimestamp("fecha_inicio_votacion"));
+            dcFinVoto.setDate(rs.getTimestamp("fecha_fin_votacion"));
+
+            // 4. Llenamos las Horas (Spinners)
+            spnIniPost.setValue(rs.getTimestamp("fecha_inicio_postulacion"));
+            spnFinPost.setValue(rs.getTimestamp("fecha_fin_postulacion"));
+            spnIniVoto.setValue(rs.getTimestamp("fecha_inicio_votacion"));
+            spnFinVoto.setValue(rs.getTimestamp("fecha_fin_votacion"));
+            
+            rs.getStatement().getConnection().close();
+        }
+    } catch (Exception e) {
+        System.out.println("Error al seleccionar del combo: " + e);
+    }
+    }//GEN-LAST:event_cboProcesosActionPerformed
+
+    private void comboBoxLetraActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_comboBoxLetraActionPerformed
+        // TODO add your handling code here:
+    }//GEN-LAST:event_comboBoxLetraActionPerformed
+
+    private void txtBusquedaEstActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_txtBusquedaEstActionPerformed
+     // 1. Obtener la cédula
+    String cedula = txtBusquedaEst.getText().trim();
+
+    if (cedula.isEmpty()) {
+        JOptionPane.showMessageDialog(null, "Por favor ingrese una cédula.");
+        return;
+    }
+
+    // 2. Definir variables de conexión y consulta
+    Connection cn = null;
+    PreparedStatement pst = null;
+    ResultSet rs = null;
+
+    try {
+        // Usamos el objeto que ya declaraste arriba en tu clase: objetoConexion
+        cn = objetoConexion.conectar(); 
+        
+        // Consultamos la tabla 'estudiante'
+        // Verificamos cédula Y que el estado sea 'Activo'
+        String sql = "SELECT * FROM estudiante WHERE numero_identificacion = ? AND estado = 'Activo'";
+        
+        pst = cn.prepareStatement(sql);
+        pst.setString(1, cedula);
+        
+        rs = pst.executeQuery();
+
+        if (rs.next()) {
+            // --- ESTUDIANTE ENCONTRADO ---
+            String nombre = rs.getString("nombres"); // Columna 'nombres' de tu tabla
+            JOptionPane.showMessageDialog(null, "Estudiante Verificado: " + nombre);
+            
+            // Opcional: Bloquear el campo para que no lo cambien después de validar
+            // txtBusquedaEst.setEditable(false);
+
+        } else {
+            // --- NO ENCONTRADO O INACTIVO ---
+            JOptionPane.showMessageDialog(null, "Cédula no registrada o estudiante inactivo.", "Error de Validación", JOptionPane.ERROR_MESSAGE);
+            txtBusquedaEst.setText("");
+            txtBusquedaEst.requestFocus();
+        }
+
+    } catch (SQLException e) {
+        JOptionPane.showMessageDialog(null, "Error de conexión: " + e.getMessage());
+    } finally {
+        // 3. Cerrar conexiones para evitar problemas de rendimiento
+        try {
+            if (rs != null) rs.close();
+            if (pst != null) pst.close();
+            if (cn != null) cn.close();
+        } catch (SQLException ex) {
+            System.err.println("Error al cerrar recursos: " + ex.getMessage());
+        }
+    }
+    }//GEN-LAST:event_txtBusquedaEstActionPerformed
+
+    private void btnFinalizarProcesoActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnFinalizarProcesoActionPerformed
+    // 1. Verificar que se haya seleccionado una fila
+    int filaSeleccionada = tblProcesos.getSelectedRow(); 
+    
+    if (filaSeleccionada == -1) {
+        javax.swing.JOptionPane.showMessageDialog(this, "Por favor, selecciona un proceso de la lista para finalizarlo.");
+        return;
+    }
+
+    // 2. Definir botones en Español
+    Object[] opciones = {"SÍ", "NO"};
+
+    // 3. Usar showOptionDialog para personalizar los botones
+    int confirmacion = javax.swing.JOptionPane.showOptionDialog(
+            this, 
+            "¿Estás seguro de que deseas FINALIZAR este proceso electoral?\nLos estudiantes ya no podrán verlo ni votar.",
+            "Confirmar Finalización",
+            javax.swing.JOptionPane.YES_NO_OPTION,
+            javax.swing.JOptionPane.WARNING_MESSAGE, // Icono de advertencia
+            null,
+            opciones,   // Tu arreglo de botones
+            opciones[0] // Selección por defecto ("SÍ")
+    );
+
+    // 4. Verificar si eligió "SÍ" (índice 0)
+    if (confirmacion == 0) {
+        
+        try {
+            // Obtener el ID del proceso de la columna 0
+            String idProceso = tblProcesos.getValueAt(filaSeleccionada, 0).toString();
+            
+            // Preparar la consulta SQL
+            String sql = "UPDATE procesoelectoral SET estado = 'Finalizado' WHERE id_proceso = ?";
+            
+            // Asegúrate que 'cn' sea tu variable de conexión activa
+            java.sql.PreparedStatement pst = cn.prepareStatement(sql); 
+            pst.setInt(1, Integer.parseInt(idProceso));
+            
+            int resultado = pst.executeUpdate();
+            
+            if (resultado > 0) {
+                javax.swing.JOptionPane.showMessageDialog(this, "El proceso ha sido finalizado exitosamente.");
+                
+                // 5. Actualizar la tabla
+                tblProcesos(); // <--- CORREGIDO (Antes tenías tblProcesos(); que es la tabla, no el método)
+            }
+            
+        } catch (Exception e) {
+            javax.swing.JOptionPane.showMessageDialog(this, "Error al finalizar el proceso: " + e.getMessage());
+        }
+    }
+    }//GEN-LAST:event_btnFinalizarProcesoActionPerformed
+
+    private void btnReactivarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnReactivarActionPerformed
+     // 1. Validar selección
+    int filaSeleccionada = tblProcesos.getSelectedRow();
+    
+    if (filaSeleccionada == -1) {
+        javax.swing.JOptionPane.showMessageDialog(this, "Selecciona un proceso para reactivar.");
+        return;
+    }
+
+    // 2. Obtener ID (asumiendo columna 0)
+    String idProceso = tblProcesos.getValueAt(filaSeleccionada, 0).toString();
+    
+    // 3. Definir botones en Español
+    Object[] opciones = {"SÍ", "NO"};
+
+    // 4. Confirmación con botones personalizados
+    int confirmacion = javax.swing.JOptionPane.showOptionDialog(
+            this, 
+            "¿Deseas REACTIVAR este proceso para pruebas?\n" +
+            "Se extenderá la fecha de votación por 24 horas automáticamente.",
+            "Modo Pruebas",
+            javax.swing.JOptionPane.YES_NO_OPTION,
+            javax.swing.JOptionPane.QUESTION_MESSAGE,
+            null,
+            opciones,   // <--- Tu arreglo "SÍ", "NO"
+            opciones[0] // Selección por defecto ("SÍ")
+    );
+
+    // 5. Verificar si eligió "SÍ" (índice 0)
+    if (confirmacion == 0) {
+        try {
+            // SQL: Ponemos 'Activo' y sumamos 1 día a la fecha actual
+            String sql = "UPDATE procesoelectoral " +
+                         "SET estado = 'Activo', " +
+                         "    fecha_fin_votacion = DATE_ADD(NOW(), INTERVAL 1 DAY) " + 
+                         "WHERE id_proceso = ?";
+            
+            java.sql.PreparedStatement pst = cn.prepareStatement(sql);
+            pst.setInt(1, Integer.parseInt(idProceso));
+            
+            int resultado = pst.executeUpdate();
+            
+            if (resultado > 0) {
+                javax.swing.JOptionPane.showMessageDialog(this, "Proceso reactivado y extendido por 24 horas.");
+                
+                // 6. Actualizar la tabla visual
+                tblProcesos(); // <--- CORREGIDO (tblProcesos es la tabla, cargarTabla... es el método)
+            }
+            
+        } catch (Exception e) {
+            javax.swing.JOptionPane.showMessageDialog(this, "Error al reactivar: " + e.getMessage());
+        }
+    }
+    }//GEN-LAST:event_btnReactivarActionPerformed
     public void cargarComboReportes() {
         // 1. Verificamos que el componente exista para evitar errores
         if (cbxReportes != null) {
@@ -1336,13 +1707,16 @@ private java.sql.Timestamp combinarFechaHora(java.util.Date fecha, Object horaOb
     private javax.swing.JButton btnCrearUsuario;
     private javax.swing.JButton btnEditarUsuario;
     private javax.swing.JButton btnEliminarUsuario;
+    private javax.swing.JButton btnFinalizarProceso;
     private javax.swing.JButton btnGenerarPDF;
     private javax.swing.JButton btnGuardarProceso;
     private javax.swing.JButton btnHabilitarUsuario;
     private javax.swing.JButton btnLimpiarUsuario;
+    private javax.swing.JButton btnReactivar;
     private javax.swing.JButton btnRechazar;
     private javax.swing.JButton btnRegistrarLista;
     private javax.swing.JComboBox<String> cboEstadoUsuario;
+    private javax.swing.JComboBox<String> cboProcesos;
     private javax.swing.JComboBox<String> cbxReportes;
     private javax.swing.JComboBox<String> comboBoxLetra;
     private com.toedter.calendar.JDateChooser dcFinPost;
@@ -1401,5 +1775,9 @@ private java.sql.Timestamp combinarFechaHora(java.util.Date fecha, Object horaOb
     private javax.swing.JTextArea txtReglamento;
     private javax.swing.JTextField txtTitulo;
     // End of variables declaration//GEN-END:variables
+
+    private void tblProcesos() {
+        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+    }
 
 }

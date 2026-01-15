@@ -1,204 +1,144 @@
 package vista;
 
 import javax.swing.*;
-import javax.swing.filechooser.FileNameExtensionFilter;
-import java.awt.Image;
-import java.io.File;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
+import modelo.ConexionBDD;
 import modelo.VotoModelo;
-import modelo.ConexionBDD; // Asegúrate de tener esto
 
 public class VistaEstudiante extends javax.swing.JFrame {
+
+    // 1. VARIABLES GLOBALES
     int idEstudianteLogueado = 0;
-    String cedulaUsuario = "";
-    // Variables para las FOTOS (Las creamos aquí manual para que funcione)
-    VotoModelo modelo = new VotoModelo();
+    String correoEstudiante = ""; 
     
-    private JLabel lblFoto1;
-    private JLabel lblFoto2;
-    private JLabel lblFoto3;
-    public String rutaImagenGuardada = ""; 
+    // 2. CONSTRUCTOR
+    public VistaEstudiante(String usuarioIdentificador) {
+        initComponents(); 
+        this.setLocationRelativeTo(null);
+        
+        // Asignamos el usuario a la variable global
+        this.correoEstudiante = usuarioIdentificador;
+        this.setTitle("Sistema de Votación - Usuario: " + usuarioIdentificador);
 
-    // ---------------------------------------------------------
-    // 1. CONSTRUCTOR
-    // ---------------------------------------------------------
-    public VistaEstudiante(String cedula) {
+        // Cargamos los datos visuales
+        cargarListasAprobadas();
+    }
+
+    // Constructor vacío
+    public VistaEstudiante() {
         initComponents();
-        this.setLocationRelativeTo(null); 
-        this.cedulaUsuario = cedula;
-        
-        // BUSCAR EL ID DEL ESTUDIANTE EN LA BASE DE DATOS
-        recuperarIdEstudiante(cedula);
-        
-        // Título con la cédula
-        this.setTitle("Sistema de Votación - Usuario: " + cedula);
-
-        // Configurar Botones
-        Btn1.addActionListener(evt -> enviarVoto(1, "LISTA A"));
-        Btn2.addActionListener(evt -> enviarVoto(2, "LISTA B"));
-        Btn3.addActionListener(evt -> enviarVoto(3, "LISTA C"));
-        btnNulo.addActionListener(evt -> enviarVoto(0, "VOTO NULO"));
-
-        // Cargar fotos (Asegúrate de tener las imágenes en src/resources o en la raíz)
-        SwingUtilities.invokeLater(() -> {
-            pintarFotoEnPanel("/listaA.png", jPanel1);
-            pintarFotoEnPanel("/listaB.png", jPanel2);
-            pintarFotoEnPanel("/listaC.png", jPanel3);
-        });
     }
 
-    // Método auxiliar para obtener el ID real del estudiante basado en su cédula
-    private void recuperarIdEstudiante(String cedula) {
-        ConexionBDD conObj = new ConexionBDD();
-        Connection con = null;
+    // ---------------------------------------------------------
+    // 3. LÓGICA DE NEGOCIO (CARGAR DATOS)
+    // ---------------------------------------------------------
+
+    public void cargarListasAprobadas() {
+        ConexionBDD objetoConexion = new ConexionBDD();
+        String sql = "SELECT l.nombre_lista, l.letra_asignada, e.nombres " +
+                     "FROM lista l " +
+                     "INNER JOIN estudiante e ON l.id_representante = e.id_estudiante " +
+                     "WHERE l.estado_lista = 'Aprobada'";
+
+        Connection cn = null;
+        PreparedStatement pst = null;
+        ResultSet rs = null;
+
         try {
-            con = conObj.conectar();
-            // Busca por cedula o correo, según lo que hayas guardado
-            String sql = "SELECT id_estudiante FROM estudiante WHERE numero_identificacion = ? OR correo_institucional = ?";
-            PreparedStatement ps = con.prepareStatement(sql);
-            ps.setString(1, cedula);
-            ps.setString(2, cedula);
-            ResultSet rs = ps.executeQuery();
-            
-            if (rs.next()) {
-                this.idEstudianteLogueado = rs.getInt("id_estudiante");
-                System.out.println("Estudiante logueado ID: " + idEstudianteLogueado);
-            } else {
-                JOptionPane.showMessageDialog(this, "Error: No se encontró tu registro de estudiante.");
+            cn = objetoConexion.conectar();
+            pst = cn.prepareStatement(sql);
+            rs = pst.executeQuery();
+
+            while (rs.next()) {
+                String letra = rs.getString("letra_asignada");
+                String nombreCandidato = rs.getString("nombres");
+                String nombreLista = rs.getString("nombre_lista");
+
+                switch (letra) {
+                    case "A":
+                        if (lblCandidatoA != null) lblCandidatoA.setText(nombreCandidato);
+                        if (lblNombreListaA != null) lblNombreListaA.setText(nombreLista);
+                        break;
+                    case "B":
+                        if (lblCandidatoB != null) lblCandidatoB.setText(nombreCandidato);
+                        if (lblNombreListaB != null) lblNombreListaB.setText(nombreLista);
+                        break;
+                    case "C":
+                        if (lblCandidatoC != null) lblCandidatoC.setText(nombreCandidato);
+                        if (lblNombreListaC != null) lblNombreListaC.setText(nombreLista);
+                        break;
+                }
             }
-            con.close();
         } catch (Exception e) {
-            System.out.println("Error recuperando ID: " + e.getMessage());
+            System.out.println("Error al cargar listas: " + e.getMessage());
+        } finally {
+            try {
+                if (rs != null) rs.close();
+                if (pst != null) pst.close();
+                if (cn != null) cn.close();
+            } catch (Exception ex) { }
         }
     }
+
     // ---------------------------------------------------------
-    // 2. MÉTODOS DE LÓGICA (FUERA DEL CONSTRUCTOR)
+    // 4. LÓGICA DE VOTACIÓN
     // ---------------------------------------------------------
-    private void enviarVoto(int idLista, String nombreLista) {
-        modelo.VotoModelo logica = new modelo.VotoModelo();
+    private void enviarVoto(String letraSeleccionada) {
+    
+        VotoModelo modeloVoto = new VotoModelo();
 
-        // 1. BUSCAR EL PROCESO AUTOMÁTICAMENTE
-        int idProcesoEncontrado = logica.obtenerProcesoActivo();
-
-        // Si devuelve -1, significa que no hay elecciones hoy/ahora.
-        if (idProcesoEncontrado == -1) {
-            javax.swing.JOptionPane.showMessageDialog(this, 
-                " No hay un proceso electoral activo en este momento.\n" +
-                "Verifique las fechas de inicio y fin de la votación.");
-            return; // Detenemos todo aquí
+        // A. ID del Estudiante
+        int idEstudiante = modeloVoto.obtenerIdEstudiante(this.correoEstudiante);
+        if (idEstudiante == -1) {
+            JOptionPane.showMessageDialog(this, "Error: Estudiante no encontrado en BD.");
+            return;
         }
 
-        // 2. CONFIRMACIÓN (RF-14)
-        int confirmacion = javax.swing.JOptionPane.showConfirmDialog(
-            this, 
-            "¿Confirmas tu voto por: " + nombreLista + "?\nEsta acción no se puede deshacer.",
-            "Confirmación de Voto",
-            javax.swing.JOptionPane.YES_NO_OPTION
-        );
-
-        if (confirmacion == javax.swing.JOptionPane.YES_OPTION) {
-            
-            // 3. REGISTRAR VOTO SEGURO (RF-15)
-            // Aquí usamos 'idProcesoEncontrado' en lugar de poner un 1 fijo
-            boolean exito = logica.registrarVotoSeguro(idProcesoEncontrado, idLista, idEstudianteLogueado);
-            
-            if (exito) {
-                javax.swing.JOptionPane.showMessageDialog(this, " ¡Voto registrado exitosamente!");
-                this.dispose(); 
-            } else {
-                javax.swing.JOptionPane.showMessageDialog(this, " Error: Tal vez ya votaste anteriormente.");
-            }
+        // B. Verificar si ya votó
+        if (modeloVoto.yaVoto(idEstudiante)) {
+            JOptionPane.showMessageDialog(this, "⚠️ USTED YA HA VOTADO.");
+            return;
         }
-    }
-    public void cargarImagenEnPanel(JPanel panelDestino, JLabel labelDestino) {
-        JFileChooser fileChooser = new JFileChooser();
-        fileChooser.setDialogTitle("Seleccionar Logo");
-        FileNameExtensionFilter filtro = new FileNameExtensionFilter("Imágenes", "jpg", "png", "jpeg");
-        fileChooser.setFileFilter(filtro);
 
-        if (fileChooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-            File archivo = fileChooser.getSelectedFile();
-            rutaImagenGuardada = archivo.getAbsolutePath(); 
-            mostrarFotoFija(rutaImagenGuardada, panelDestino, labelDestino);
+        // C. Obtener el Proceso Activo
+        int idProceso = modeloVoto.obtenerProcesoActivo();
+        if (idProceso == -1) {
+            JOptionPane.showMessageDialog(this, "No hay un proceso de votación activo.");
+            return;
         }
-    }
-    public void mostrarFotoFija(String rutaRecurso, JPanel panel, JLabel label) {
-        try {
-            // 1. Buscamos la imagen dentro del paquete del programa (resources)
-            java.net.URL url = getClass().getResource(rutaRecurso);
-            
-            if (url == null) {
-                System.err.println(" ERROR: No se encontró la imagen: " + rutaRecurso);
+
+        // D. Obtener ID Lista
+        int idLista = -1;
+        if (!letraSeleccionada.equals("NULO")) {
+            idLista = modeloVoto.obtenerIdListaPorLetra(letraSeleccionada, idProceso);
+            if (idLista == -1) {
+                JOptionPane.showMessageDialog(this, "La Lista " + letraSeleccionada + " no está disponible.");
                 return;
             }
+        } else {
+            idLista = 0; 
+        }
 
-            // 2. Cargamos la imagen
-            ImageIcon iconoOriginal = new ImageIcon(url);
-            
-            // 3. Calculamos tamaño (evitando que sea 0)
-            int ancho = panel.getWidth() > 0 ? panel.getWidth() : 130; 
-            int alto = panel.getHeight() > 0 ? panel.getHeight() : 180;
+        // Confirmación
+        int confirm = JOptionPane.showConfirmDialog(this, 
+                "¿Seguro que desea votar por la opción: " + letraSeleccionada + "?", 
+                "Confirmar Voto", JOptionPane.YES_NO_OPTION);
+        
+        if (confirm != JOptionPane.YES_OPTION) return;
 
-            // 4. Redimensionamos
-            Image imagenEscalada = iconoOriginal.getImage().getScaledInstance(ancho, alto, Image.SCALE_SMOOTH);
-            label.setIcon(new ImageIcon(imagenEscalada));
-            
-            // 5. Refrescamos el panel para asegurar que se vea
-            panel.revalidate();
-            panel.repaint();
-            
-            System.out.println(" Cargada: " + rutaRecurso); // Mensaje de éxito en consola
+        // Registrar
+        boolean exito = modeloVoto.registrarVotoSeguro(idProceso, idLista, idEstudiante);
 
-        } catch (Exception e) {
-            System.out.println("Error al cargar foto: " + e.getMessage());
+        if (exito) {
+            JOptionPane.showMessageDialog(this, "✅ ¡Voto registrado con ÉXITO!");
+            this.dispose(); 
+        } else {
+            JOptionPane.showMessageDialog(this, "❌ Error al guardar el voto.");
         }
     }
-
-    private void pintarFotoEnPanel(String ruta, javax.swing.JPanel panel) {
-        try {
-            // 1. Buscar la imagen en los recursos (carpeta resources)
-            java.net.URL url = getClass().getResource(ruta);
-            
-            if (url == null) {
-                System.err.println(" Error: No se encuentra " + ruta);
-                return;
-            }
-
-            // 2. Configurar el panel para que la foto lo llene todo
-            panel.removeAll(); // Limpiar por si acaso
-            panel.setLayout(new java.awt.BorderLayout());
-            
-            // 3. Crear una etiqueta nueva para la foto
-            javax.swing.JLabel lblFoto = new javax.swing.JLabel();
-            
-            // 4. Cargar y redimensionar la imagen
-            ImageIcon imagenOriginal = new ImageIcon(url);
-            
-            // Usamos un tamaño fijo inicial si el panel aún no se ha dibujado (evita error de tamaño 0)
-            int ancho = panel.getWidth() > 0 ? panel.getWidth() : 150;
-            int alto = panel.getHeight() > 0 ? panel.getHeight() : 300;
-            
-            Image imagenEscalada = imagenOriginal.getImage().getScaledInstance(
-                    ancho, 
-                    alto, 
-                    Image.SCALE_SMOOTH
-            );
-            
-            // 5. Poner la imagen en la etiqueta y la etiqueta en el panel
-            lblFoto.setIcon(new ImageIcon(imagenEscalada));
-            panel.add(lblFoto, java.awt.BorderLayout.CENTER);
-            
-            // 6. Actualizar visualmente
-            panel.revalidate();
-            panel.repaint();
-            
-        } catch (Exception e) {
-            System.err.println("Error cargando imagen: " + e.getMessage());
-        }
-    }
-   
     @SuppressWarnings("unchecked")
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
@@ -213,14 +153,20 @@ public class VistaEstudiante extends javax.swing.JFrame {
         lblB = new javax.swing.JLabel();
         btnNulo = new javax.swing.JButton();
         jPanel1 = new javax.swing.JPanel();
+        lblCandidatoA = new javax.swing.JLabel();
+        lblNombreListaA = new javax.swing.JLabel();
         jPanel2 = new javax.swing.JPanel();
+        lblNombreListaB = new javax.swing.JLabel();
+        lblCandidatoB = new javax.swing.JLabel();
         jPanel3 = new javax.swing.JPanel();
+        lblCandidatoC = new javax.swing.JLabel();
+        lblNombreListaC = new javax.swing.JLabel();
 
         setDefaultCloseOperation(javax.swing.WindowConstants.EXIT_ON_CLOSE);
 
         lblTitulo1.setFont(new java.awt.Font("Segoe UI Emoji", 1, 24)); // NOI18N
         lblTitulo1.setForeground(new java.awt.Color(255, 102, 102));
-        lblTitulo1.setText("Elecciones Presidenciales Instituto Superior Tecnológico 17 de Julio ");
+        lblTitulo1.setText("Elecciones Presidenciales Consejo Estudiantil Instituto Superior Tecnológico 17 de Julio ");
 
         Btn1.setFont(new java.awt.Font("Segoe UI", 1, 14)); // NOI18N
         Btn1.setText("Votar");
@@ -234,13 +180,13 @@ public class VistaEstudiante extends javax.swing.JFrame {
         Btn3.setText("Votar");
         Btn3.addActionListener(this::Btn3ActionPerformed);
 
-        lblC.setFont(new java.awt.Font("Segoe UI", 0, 18)); // NOI18N
+        lblC.setFont(new java.awt.Font("Segoe UI", 1, 18)); // NOI18N
         lblC.setText("Lista C");
 
-        lblA.setFont(new java.awt.Font("Segoe UI", 0, 18)); // NOI18N
+        lblA.setFont(new java.awt.Font("Segoe UI", 1, 18)); // NOI18N
         lblA.setText("Lista A");
 
-        lblB.setFont(new java.awt.Font("Segoe UI", 0, 18)); // NOI18N
+        lblB.setFont(new java.awt.Font("Segoe UI", 1, 18)); // NOI18N
         lblB.setText("Lista B");
 
         btnNulo.setFont(new java.awt.Font("Segoe UI", 1, 14)); // NOI18N
@@ -250,41 +196,89 @@ public class VistaEstudiante extends javax.swing.JFrame {
 
         jPanel1.setBorder(javax.swing.BorderFactory.createLineBorder(new java.awt.Color(0, 0, 0)));
 
+        lblCandidatoA.setFont(new java.awt.Font("Segoe UI", 1, 14)); // NOI18N
+        lblCandidatoA.setText("Nombre completo:");
+
+        lblNombreListaA.setFont(new java.awt.Font("Segoe UI", 1, 14)); // NOI18N
+        lblNombreListaA.setText("Nombre de la Lista:");
+
         javax.swing.GroupLayout jPanel1Layout = new javax.swing.GroupLayout(jPanel1);
         jPanel1.setLayout(jPanel1Layout);
         jPanel1Layout.setHorizontalGroup(
             jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 146, Short.MAX_VALUE)
+            .addGroup(jPanel1Layout.createSequentialGroup()
+                .addGap(83, 83, 83)
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(lblNombreListaA)
+                    .addComponent(lblCandidatoA))
+                .addContainerGap(86, Short.MAX_VALUE))
         );
         jPanel1Layout.setVerticalGroup(
             jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 0, Short.MAX_VALUE)
+            .addGroup(jPanel1Layout.createSequentialGroup()
+                .addGap(45, 45, 45)
+                .addComponent(lblCandidatoA)
+                .addGap(50, 50, 50)
+                .addComponent(lblNombreListaA)
+                .addContainerGap(68, Short.MAX_VALUE))
         );
 
         jPanel2.setBorder(javax.swing.BorderFactory.createLineBorder(new java.awt.Color(0, 0, 0)));
+
+        lblNombreListaB.setFont(new java.awt.Font("Segoe UI", 1, 14)); // NOI18N
+        lblNombreListaB.setText("Nombre de la Lista:");
+
+        lblCandidatoB.setFont(new java.awt.Font("Segoe UI", 1, 14)); // NOI18N
+        lblCandidatoB.setText("Nombre completo:");
 
         javax.swing.GroupLayout jPanel2Layout = new javax.swing.GroupLayout(jPanel2);
         jPanel2.setLayout(jPanel2Layout);
         jPanel2Layout.setHorizontalGroup(
             jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 174, Short.MAX_VALUE)
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel2Layout.createSequentialGroup()
+                .addContainerGap(84, Short.MAX_VALUE)
+                .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(lblNombreListaB)
+                    .addComponent(lblCandidatoB))
+                .addGap(66, 66, 66))
         );
         jPanel2Layout.setVerticalGroup(
             jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 0, Short.MAX_VALUE)
+            .addGroup(jPanel2Layout.createSequentialGroup()
+                .addGap(46, 46, 46)
+                .addComponent(lblCandidatoB)
+                .addGap(49, 49, 49)
+                .addComponent(lblNombreListaB)
+                .addContainerGap(69, Short.MAX_VALUE))
         );
 
         jPanel3.setBorder(javax.swing.BorderFactory.createLineBorder(new java.awt.Color(0, 0, 0)));
+
+        lblCandidatoC.setFont(new java.awt.Font("Segoe UI", 1, 14)); // NOI18N
+        lblCandidatoC.setText("Nombre completo:");
+
+        lblNombreListaC.setFont(new java.awt.Font("Segoe UI", 1, 14)); // NOI18N
+        lblNombreListaC.setText("Nombre de la Lista:");
 
         javax.swing.GroupLayout jPanel3Layout = new javax.swing.GroupLayout(jPanel3);
         jPanel3.setLayout(jPanel3Layout);
         jPanel3Layout.setHorizontalGroup(
             jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 160, Short.MAX_VALUE)
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel3Layout.createSequentialGroup()
+                .addContainerGap(74, Short.MAX_VALUE)
+                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(lblNombreListaC)
+                    .addComponent(lblCandidatoC))
+                .addGap(72, 72, 72))
         );
         jPanel3Layout.setVerticalGroup(
             jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 321, Short.MAX_VALUE)
+            .addGroup(jPanel3Layout.createSequentialGroup()
+                .addGap(37, 37, 37)
+                .addComponent(lblCandidatoC)
+                .addGap(57, 57, 57)
+                .addComponent(lblNombreListaC)
+                .addContainerGap(68, Short.MAX_VALUE))
         );
 
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(getContentPane());
@@ -292,41 +286,37 @@ public class VistaEstudiante extends javax.swing.JFrame {
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(layout.createSequentialGroup()
-                .addGap(76, 76, 76)
+                .addGap(115, 115, 115)
                 .addComponent(lblA)
-                .addGap(261, 261, 261)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addComponent(lblB)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addGap(313, 313, 313)
                 .addComponent(lblC)
-                .addGap(94, 94, 94))
-            .addGroup(layout.createSequentialGroup()
-                .addGap(383, 383, 383)
-                .addComponent(btnNulo)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-            .addGroup(layout.createSequentialGroup()
-                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(layout.createSequentialGroup()
-                        .addGap(42, 42, 42)
-                        .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(146, 146, 146)
-                        .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                    .addGroup(layout.createSequentialGroup()
-                        .addGap(74, 74, 74)
-                        .addComponent(Btn1)
-                        .addGap(237, 237, 237)
-                        .addComponent(Btn2)))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
-                        .addComponent(Btn3)
-                        .addGap(79, 79, 79))
-                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
-                        .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(42, 42, 42))))
+                .addGap(147, 147, 147))
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
-                .addContainerGap(86, Short.MAX_VALUE)
+                .addGap(14, 14, 14)
+                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(83, 83, 83)
+                .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(29, 29, 29))
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
+                .addGap(0, 52, Short.MAX_VALUE)
                 .addComponent(lblTitulo1)
-                .addGap(68, 68, 68))
+                .addGap(42, 42, 42))
+            .addGroup(layout.createSequentialGroup()
+                .addGap(125, 125, 125)
+                .addComponent(Btn1)
+                .addGap(318, 318, 318)
+                .addComponent(Btn2)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(Btn3)
+                .addGap(132, 132, 132))
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(btnNulo)
+                .addGap(476, 476, 476))
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -334,47 +324,46 @@ public class VistaEstudiante extends javax.swing.JFrame {
                 .addGap(26, 26, 26)
                 .addComponent(lblTitulo1, javax.swing.GroupLayout.PREFERRED_SIZE, 49, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(18, 18, 18)
-                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(lblA)
-                    .addComponent(lblB)
-                    .addComponent(lblC))
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(lblA, javax.swing.GroupLayout.Alignment.TRAILING)
+                    .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                        .addComponent(lblC)
+                        .addComponent(lblB)))
                 .addGap(18, 18, 18)
-                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                    .addComponent(jPanel2, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                    .addComponent(jPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                    .addComponent(jPanel3, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 9, Short.MAX_VALUE)
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addGap(30, 30, 30)
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(Btn1)
+                    .addComponent(Btn3)
                     .addComponent(Btn2)
-                    .addComponent(Btn3))
-                .addGap(57, 57, 57)
+                    .addComponent(Btn1))
+                .addGap(27, 27, 27)
                 .addComponent(btnNulo)
-                .addContainerGap(23, Short.MAX_VALUE))
+                .addContainerGap(61, Short.MAX_VALUE))
         );
 
         pack();
     }// </editor-fold>//GEN-END:initComponents
 
     private void Btn2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_Btn2ActionPerformed
-      enviarVoto(2, "LISTA B");
+      enviarVoto("B");
     }//GEN-LAST:event_Btn2ActionPerformed
 
     private void Btn3ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_Btn3ActionPerformed
-       // LISTA C (ID 3)
-        enviarVoto(3, "LISTA C");
+       enviarVoto("C");
     }//GEN-LAST:event_Btn3ActionPerformed
 
     private void Btn1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_Btn1ActionPerformed
-      enviarVoto(1, "LISTA A");
+      enviarVoto("A");
     }//GEN-LAST:event_Btn1ActionPerformed
 
     private void btnNuloActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnNuloActionPerformed
-        // VOTO NULO (ID 0)
-        enviarVoto(0, "VOTO NULO");
+        enviarVoto("NULO");
     }//GEN-LAST:event_btnNuloActionPerformed
 
-  // 4. MAIN
+  // 7. MAIN
     public static void main(String args[]) {
         try {
             for (javax.swing.UIManager.LookAndFeelInfo info : javax.swing.UIManager.getInstalledLookAndFeels()) {
@@ -383,13 +372,14 @@ public class VistaEstudiante extends javax.swing.JFrame {
                     break;
                 }
             }
-        } catch (ClassNotFoundException | InstantiationException | IllegalAccessException | javax.swing.UnsupportedLookAndFeelException ex) {
+        } catch (Exception ex) {
             java.util.logging.Logger.getLogger(VistaEstudiante.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
         }
 
-        java.awt.EventQueue.invokeLater(() -> {
-            // CORRECCIÓN: Pasamos una cédula de prueba para que compile
-            new VistaEstudiante("1700000000").setVisible(true);
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            public void run() {
+                new VistaEstudiante("1700000000").setVisible(true);
+            }
         });
     }
     // Variables declaration - do not modify//GEN-BEGIN:variables
@@ -404,6 +394,12 @@ public class VistaEstudiante extends javax.swing.JFrame {
     private javax.swing.JLabel lblA;
     private javax.swing.JLabel lblB;
     private javax.swing.JLabel lblC;
+    private javax.swing.JLabel lblCandidatoA;
+    private javax.swing.JLabel lblCandidatoB;
+    private javax.swing.JLabel lblCandidatoC;
+    private javax.swing.JLabel lblNombreListaA;
+    private javax.swing.JLabel lblNombreListaB;
+    private javax.swing.JLabel lblNombreListaC;
     private javax.swing.JLabel lblTitulo1;
     // End of variables declaration//GEN-END:variables
 
